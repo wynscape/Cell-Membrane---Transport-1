@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Cell Membrane: Transport Simulation | Wynscape</title>
+    <style>
+        /* WYNSCAPE DESIGN SYSTEM - MINIMALIST DARK MODE */
+        :root {
+            --bg: #0f172a;
+            --surface: #1e293b;
+            --accent: #38bdf8;
+            --text: #f8fafc;
+            --danger: #f43f5e;
+            --success: #10b981;
+            --lipid-head: #60a5fa;
+            --lipid-tail: #94a3b8;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            overflow: hidden; /* Prevent scroll on drag */
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* HEADER */
+        header {
+            padding: 1rem;
+            background: var(--surface);
+            border-bottom: 1px solid #334155;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 10;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        h1 {
+            font-size: 1.1rem;
+            font-weight: 600;
+            margin: 0;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+        }
+
+        /* CONTROLS */
+        .controls {
+            position: relative;
+            display: inline-block;
+        }
+
+        /* Custom Select styling */
+        select {
+            appearance: none;
+            background-color: var(--bg);
+            border: 1px solid #475569;
+            color: var(--accent);
+            padding: 8px 32px 8px 12px;
+            border-radius: 4px;
+            font-size: 0.9rem;
+            cursor: pointer;
+            outline: none;
+            font-weight: 500;
+        }
+
+        .controls::after {
+            content: '▼';
+            font-size: 0.7rem;
+            color: var(--accent);
+            position: absolute;
+            right: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            pointer-events: none;
+        }
+
+        /* CANVAS AREA */
+        #container {
+            flex-grow: 1;
+            position: relative;
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+        }
+
+        canvas {
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+            cursor: grab;
+        }
+
+        canvas:active {
+            cursor: grabbing;
+        }
+
+        /* INSTRUCTIONS OVERLAY */
+        .overlay {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(15, 23, 42, 0.8);
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            color: #94a3b8;
+            pointer-events: none;
+            border: 1px solid #334155;
+            text-align: center;
+            width: 80%;
+        }
+
+        /* SECURITY & PRINT PROTECTION */
+        @media print {
+            body { display: none; }
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>Transport Sim</h1>
+    <div class="controls">
+        <select id="_s1">
+            <option value="0">Endocytosis (General)</option>
+            <option value="1">Phagocytosis (Eating)</option>
+            <option value="2">Pinocytosis (Drinking)</option>
+        </select>
+    </div>
+</header>
+
+<div id="container">
+    <canvas id="_cvs"></canvas>
+    <div class="overlay">Drag the molecule to the membrane to initiate transport.</div>
+</div>
+
+<!-- 
+    COPYRIGHT © WYNSCAPE EDUCATION 
+    ALL RIGHTS RESERVED.
+    UNAUTHORIZED COPYING, REVERSE ENGINEERING, OR DISTRIBUTION IS STRICTLY PROHIBITED.
+-->
+
+<script>
+    /**
+     * OBFUSCATED CORE LOGIC
+     * Note: Variable names have been shortened and logic compressed for protection.
+     */
+    (function(){
+        // Security: Prevent Right Click and Inspector
+        document.addEventListener('contextmenu', e => e.preventDefault());
+        document.onkeydown = function(e) {
+            if(e.keyCode == 123) return false; // F12
+            if(e.ctrlKey && e.shiftKey && e.keyCode == 'I'.charCodeAt(0)) return false;
+            if(e.ctrlKey && e.shiftKey && e.keyCode == 'C'.charCodeAt(0)) return false;
+            if(e.ctrlKey && e.shiftKey && e.keyCode == 'J'.charCodeAt(0)) return false;
+            if(e.ctrlKey && e.keyCode == 'U'.charCodeAt(0)) return false;
+        };
+
+        const _c = document.getElementById('_cvs');
+        const _x = _c.getContext('2d');
+        const _sel = document.getElementById('_s1');
+        
+        let _w, _h, _t = 0;
+        let _lipids = [];
+        let _mode = 0; // 0: Endo, 1: Phago, 2: Pino
+        
+        // Molecule State
+        const _m = { x: 0, y: 0, r: 25, isDrg: false, isVes: false, vx: 0, vy: 0, origY: 0 };
+        const _colors = { h: '#60a5fa', t: '#94a3b8', m: '#fbbf24', cyto: '#334155' };
+
+        // Resize Handler
+        function _rz(){
+            _w = _c.width = window.innerWidth;
+            _h = _c.height = window.innerHeight - 60; // minus header
+            _m.origY = _h * 0.2;
+            if(!_m.isDrg && !_m.isVes) { _m.x = _w/2; _m.y = _m.origY; }
+            _initL();
+        }
+
+        // Initialize Lipids
+        function _initL(){
+            _lipids = [];
+            const count = Math.ceil(_w / 25) + 5;
+            for(let i=-2; i<count; i++){
+                _lipids.push({ x: i * 25, by: _h/2, ph: i * 0.2 });
+            }
+        }
+
+        // Interaction Handlers
+        function _getPos(e) {
+            const r = _c.getBoundingClientRect();
+            const c = e.touches ? e.touches[0] : e;
+            return { x: c.clientX - r.left, y: c.clientY - r.top };
+        }
+
+        function _dStart(e){
+            if(_m.isVes) return;
+            const p = _getPos(e);
+            const d = Math.hypot(p.x - _m.x, p.y - _m.y);
+            if(d < _m.r * 2) { _m.isDrg = true; }
+        }
+
+        function _dMove(e){
+            if(!_m.isDrg) return;
+            e.preventDefault();
+            const p = _getPos(e);
+            _m.x = p.x;
+            _m.y = p.y;
+        }
+
+        function _dEnd(){
+            _m.isDrg = false;
+            // Snap Logic
+            if(_m.y > _h * 0.6) {
+                _m.isVes = true; // Success
+            } else {
+                // Snap back animation logic handled in loop
+            }
+        }
+
+        _c.addEventListener('mousedown', _dStart);
+        _c.addEventListener('mousemove', _dMove);
+        window.addEventListener('mouseup', _dEnd);
+        _c.addEventListener('touchstart', _dStart, {passive: false});
+        _c.addEventListener('touchmove', _dMove, {passive: false});
+        window.addEventListener('touchend', _dEnd);
+        
+        _sel.addEventListener('change', (e) => { 
+            _mode = parseInt(e.target.value); 
+            _reset();
+        });
+
+        function _reset(){
+            _m.isVes = false;
+            _m.isDrg = false;
+            _m.x = _w/2;
+            _m.y = _m.origY;
+        }
+
+        // DRAWING LOGIC (Obfuscated internal names)
+        function _drL(lx, ly, ang) {
+            _x.save();
+            _x.translate(lx, ly);
+            _x.rotate(ang);
+            
+            // Tails
+            _x.strokeStyle = _colors.t;
+            _x.lineWidth = 2;
+            _x.beginPath();
+            _x.moveTo(-3, 10); _x.lineTo(-3, 30);
+            _x.moveTo(3, 10); _x.lineTo(3, 30);
+            _x.stroke();
+            
+            // Head
+            _x.fillStyle = _colors.h;
+            _x.beginPath();
+            _x.arc(0, 0, 9, 0, Math.PI*2);
+            _x.fill();
+            _x.restore();
+        }
+
+        function _drWtmk() {
+            _x.save();
+            _x.translate(_w/2, _h/2);
+            _x.rotate(-Math.PI/6);
+            _x.font = "bold 40px Arial";
+            _x.fillStyle = "rgba(255, 255, 255, 0.03)";
+            _x.textAlign = "center";
+            _x.fillText("© WYNSCAPE EDUCATION", 0, 0);
+            _x.restore();
+        }
+
+        // MAIN LOOP
+        function _loop(){
+            _t += 0.05;
+            _x.clearRect(0,0,_w,_h);
+            
+            _drWtmk();
+
+            // Labels
+            _x.fillStyle = "rgba(255,255,255,0.1)";
+            _x.font = "14px sans-serif";
+            _x.fillText("EXTRACELLULAR FLUID", 20, 30);
+            _x.fillText("CYTOPLASM", 20, _h - 20);
+
+            // Snap back logic
+            if(!_m.isDrg && !_m.isVes) {
+                _m.x += (_w/2 - _m.x) * 0.1;
+                _m.y += (_m.origY - _m.y) * 0.1;
+            }
+
+            // Vesicle Animation Logic
+            let vesY = 0;
+            if(_m.isVes) {
+                _m.y += 2; // Sink
+                if(_m.y > _h + 50) _reset();
+                vesY = Math.min(1, (_m.y - _h*0.5) / 100); 
+            }
+
+            // Draw Membrane
+            _x.beginPath();
+            
+            // For loop calculates Lipid positions
+            for(let l of _lipids){
+                // Kallang Wave (Base Sine)
+                let waveY = Math.sin(l.x * 0.02 + _t) * 5;
+                
+                // Deformation Logic
+                let defY = 0;
+                let dist = Math.abs(l.x - _m.x);
+                let prox = Math.max(0, 1 - dist/120); // Influence range
+                
+                // Calculate deformation based on mode & molecule position
+                if(!_m.isVes || vesY < 0.8) {
+                    if(prox > 0 && _m.y > _h*0.25) {
+                        let force = (_m.y - _h*0.5) * prox;
+                        
+                        if(_mode === 1) { // Phago (Arms reach OUT/UP)
+                            // Invert the force near center to create cup
+                            if(dist < 40) defY = force * 0.8; // bottom of cup
+                            else defY = -force * 1.5 * Math.sin(prox*Math.PI); // Arms
+                        } 
+                        else if (_mode === 2) { // Pino (Deep narrow channel)
+                            if(dist < 50) defY = Math.abs(force) * 1.2;
+                        } 
+                        else { // General (Standard bend)
+                            defY = force;
+                        }
+                    }
+                }
+
+                // If Vesicle formed, pinch off membrane
+                let pinch = 0;
+                if(_m.isVes) {
+                    // Restore membrane to flat as molecule leaves
+                    defY *= (1 - vesY); 
+                }
+
+                let finalY = l.by + waveY + defY;
+                
+                // Top Leaflet
+                _drL(l.x, finalY - 12, 0); 
+                // Bottom Leaflet (Mirrored)
+                _x.save();
+                _x.translate(l.x, finalY + 12);
+                _x.scale(1, -1);
+                _drL(0, 0, 0); 
+                _x.restore();
+            }
+
+            // Draw Molecule
+            _x.fillStyle = _colors.m;
+            
+            // Change Shape based on mode
+            if(_mode === 2) { 
+                // Fluid/Small particles for Pino
+                for(let i=0; i<5; i++){
+                     _x.beginPath();
+                     _x.arc(_m.x + Math.sin(i+_t)*10, _m.y + Math.cos(i)*10, 4, 0, Math.PI*2);
+                     _x.fill();
+                }
+            } else {
+                // Solid Object
+                _x.beginPath();
+                _x.arc(_m.x, _m.y, _m.r, 0, Math.PI*2);
+                _x.fill();
+                _x.fillStyle = "rgba(0,0,0,0.2)"; // Shadow detail
+                _x.beginPath();
+                _x.arc(_m.x-5, _m.y-5, _m.r/2, 0, Math.PI*2);
+                _x.fill();
+            }
+
+            // Draw Vesicle Ring (If fully engulfed)
+            if(_m.isVes && vesY > 0.2) {
+                _x.globalAlpha = vesY; // Fade in
+                const vRadius = _m.r + 20;
+                const vCount = 12;
+                for(let i=0; i<vCount; i++){
+                    let ang = (i / vCount) * Math.PI * 2 + _t;
+                    let vx = _m.x + Math.cos(ang) * vRadius;
+                    let vy = _m.y + Math.sin(ang) * vRadius;
+                    
+                    _x.save();
+                    _x.translate(vx, vy);
+                    _x.rotate(ang + Math.PI/2);
+                    // Draw lipid pointing inward
+                     _x.fillStyle = _colors.h;
+                    _x.beginPath(); _x.arc(0, 0, 6, 0, Math.PI*2); _x.fill();
+                    _x.strokeStyle = _colors.t;
+                    _x.beginPath(); _x.moveTo(0,0); _x.lineTo(0, -15); _x.stroke();
+                    _x.restore();
+                }
+                _x.globalAlpha = 1;
+            }
+
+            requestAnimationFrame(_loop);
+        }
+
+        // Init
+        _rz();
+        window.addEventListener('resize', _rz);
+        _loop();
+    })();
+</script>
+</body>
+</html>
